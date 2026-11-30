@@ -67,11 +67,23 @@ app.patch("/doctor/:id", async (req, res) => {
   res.send(result);
 });
 
-//get appointments (optionally filtered by date)
+//get appointments (optionally filtered by date or patientId)
 app.get("/appointments", async (req, res) => {
-  const { date } = req.query;
-  const query = date ? { date } : {};
-  const appointments = await appointmentsCollection.find(query).toArray();
+  const { date, patientId } = req.query;
+  const query = {};
+
+  if (date) {
+    query.date = date;
+    query.status = { $ne: "cancelled" };
+  }
+  if (patientId) {
+    query.patientId = patientId;
+  }
+
+  const appointments = await appointmentsCollection
+    .find(query)
+    .sort({ createdAt: -1 })
+    .toArray();
   res.send(appointments);
 });
 
@@ -87,6 +99,7 @@ app.post("/appointment", async (req, res) => {
     const existing = await appointmentsCollection.findOne({
       date: appointment.date,
       time: appointment.time,
+      status: { $ne: "cancelled" },
     });
 
     if (existing) {
@@ -95,7 +108,13 @@ app.post("/appointment", async (req, res) => {
         .send({ message: "This time slot is already booked." });
     }
 
-    const result = await appointmentsCollection.insertOne(appointment);
+    const newAppointment = {
+      ...appointment,
+      status: appointment.status || "confirmed",
+      createdAt: new Date(),
+    };
+
+    const result = await appointmentsCollection.insertOne(newAppointment);
     res.status(201).send(result);
   } catch (err) {
     if (err.code === 11000) {
@@ -105,6 +124,27 @@ app.post("/appointment", async (req, res) => {
     }
     res.status(500).send({ message: "Failed to book appointment." });
   }
+});
+
+//update appointment status (e.g. cancel, check-in, complete)
+app.patch("/appointment/:id", async (req, res) => {
+  const { id } = req.params;
+
+  if (!ObjectId.isValid(id)) {
+    return res.status(400).send({ message: "Invalid appointment ID." });
+  }
+
+  const updates = req.body;
+  const result = await appointmentsCollection.updateOne(
+    { _id: new ObjectId(id) },
+    { $set: updates },
+  );
+
+  if (result.matchedCount === 0) {
+    return res.status(404).send({ message: "Appointment not found." });
+  }
+
+  res.send(result);
 });
 
 app.listen(PORT, "0.0.0.0", () => {
