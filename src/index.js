@@ -3,17 +3,25 @@
 import express from "express";
 import cors from "cors";
 import dotenv from "dotenv";
-import { MongoClient } from 'mongodb';
-
+import { MongoClient, ObjectId } from "mongodb";
 
 dotenv.config();
 
 const app = express();
 const PORT = process.env.PORT || 5000;
 
-app.use(cors());
 app.use(express.json());
 
+const allowedOrigins = ["http://localhost:3000", process.env.CLIENT_URL].filter(
+  Boolean,
+);
+
+app.use(
+  cors({
+    origin: allowedOrigins,
+    credentials: true,
+  }),
+);
 
 const client = new MongoClient(process.env.MONGODB_URL);
 
@@ -38,7 +46,6 @@ appointmentsCollection
   .createIndex({ date: 1, time: 1 }, { unique: true })
   .catch((err) => console.error("Index creation skipped:", err.message));
 
-
 app.get("/", (req, res) => {
   res.send("Welcome to MediCare!");
 });
@@ -53,7 +60,10 @@ app.get("/doctor", async (req, res) => {
 app.patch("/doctor/:id", async (req, res) => {
   const id = req.params.id;
   const updatedDoctor = req.body;
-  const result = await doctorChamber.updateOne({ _id: new ObjectId(id) }, { $set: updatedDoctor });
+  const result = await doctorChamber.updateOne(
+    { _id: new ObjectId(id) },
+    { $set: updatedDoctor },
+  );
   res.send(result);
 });
 
@@ -97,6 +107,6 @@ app.post("/appointment", async (req, res) => {
   }
 });
 
-app.listen(PORT, () => {
+app.listen(PORT, "0.0.0.0", () => {
   console.log(`Server is running on port ${PORT}`);
 });
