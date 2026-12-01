@@ -1,8 +1,8 @@
 //initialize express project
 
-import express from "express";
 import cors from "cors";
 import dotenv from "dotenv";
+import express from "express";
 import { MongoClient, ObjectId } from "mongodb";
 
 dotenv.config();
@@ -40,7 +40,7 @@ const db = clientDB.db("medicare");
 
 const doctorChamber = db.collection("doctorChamber");
 const appointmentsCollection = db.collection("appointments");
-
+const prescriptionsCollection = db.collection("prescriptions");
 // Prevent duplicate bookings at database level for same date & time
 appointmentsCollection
   .createIndex({ date: 1, time: 1 }, { unique: true })
@@ -145,6 +145,48 @@ app.patch("/appointment/:id", async (req, res) => {
   }
 
   res.send(result);
+});
+
+//get prescriptions (optionally filtered by patientId or appointmentId)
+app.get("/prescriptions", async (req, res) => {
+  const { patientId, appointmentId } = req.query;
+  const query = {};
+
+  if (patientId) {
+    query.patientId = patientId;
+  }
+  if (appointmentId) {
+    query.appointmentId = appointmentId;
+  }
+
+  const prescriptions = await prescriptionsCollection
+    .find(query)
+    .sort({ createdAt: -1 })
+    .toArray();
+  res.send(prescriptions);
+});
+
+//create prescription
+app.post("/prescriptions", async (req, res) => {
+  const prescription = req.body;
+
+  if (!prescription?.appointmentId || !prescription?.patientName) {
+    return res
+      .status(400)
+      .send({ message: "Appointment ID and patient name are required." });
+  }
+
+  try {
+    const newPrescription = {
+      ...prescription,
+      createdAt: new Date(),
+    };
+
+    const result = await prescriptionsCollection.insertOne(newPrescription);
+    res.status(201).send(result);
+  } catch {
+    res.status(500).send({ message: "Failed to save prescription." });
+  }
 });
 
 app.listen(PORT, "0.0.0.0", () => {
