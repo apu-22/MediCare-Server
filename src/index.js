@@ -43,6 +43,7 @@ const appointmentsCollection = db.collection("appointments");
 const prescriptionsCollection = db.collection("prescriptions");
 const deskPatientsCollection = db.collection("desk-patients");
 const usersCollection = db.collection("user");
+const patientProfilesCollection = db.collection("patient-profiles");
 
 // Ensure unique phone number for patient profiles
 deskPatientsCollection
@@ -304,6 +305,49 @@ app.patch("/receptionists/:id/remove", async (req, res) => {
   }
 
   res.send(result);
+});
+
+//get patient profile by auth userId
+app.get("/patient-profile", async (req, res) => {
+  const userId = String(req.query.userId || "").trim();
+  if (!userId) {
+    return res.send(null);
+  }
+
+  const profile = await patientProfilesCollection.findOne({ userId });
+  res.send(profile || null);
+});
+
+//create or update patient profile
+app.put("/patient-profile", async (req, res) => {
+  const { userId, name, phone, age, gender, bloodGroup, height, weight, allergies } =
+    req.body;
+
+  if (!userId) {
+    return res.status(400).send({ message: "User ID is required." });
+  }
+
+  const profileData = {
+    userId,
+    name: String(name || "").trim(),
+    phone: String(phone || "").trim(),
+    age: age ? String(age).trim() : "",
+    gender: gender || "",
+    bloodGroup: bloodGroup || "",
+    height: height ? String(height).trim() : "",
+    weight: weight ? String(weight).trim() : "",
+    allergies: allergies ? String(allergies).trim() : "",
+    updatedAt: new Date(),
+  };
+
+  await patientProfilesCollection.updateOne(
+    { userId },
+    { $set: profileData },
+    { upsert: true },
+  );
+
+  const saved = await patientProfilesCollection.findOne({ userId });
+  res.send(saved);
 });
 
 app.listen(PORT, "0.0.0.0", () => {
