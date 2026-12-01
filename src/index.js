@@ -42,6 +42,7 @@ const doctorChamber = db.collection("doctorChamber");
 const appointmentsCollection = db.collection("appointments");
 const prescriptionsCollection = db.collection("prescriptions");
 const deskPatientsCollection = db.collection("desk-patients");
+const usersCollection = db.collection("user");
 
 // Ensure unique phone number for patient profiles
 deskPatientsCollection
@@ -241,6 +242,68 @@ app.post("/desk-patients", async (req, res) => {
   } catch {
     res.status(500).send({ message: "Failed to create patient profile." });
   }
+});
+
+//get all receptionists
+app.get("/receptionists", async (req, res) => {
+  const receptionists = await usersCollection
+    .find({ role: "receptionist" })
+    .project({ name: 1, email: 1, image: 1, role: 1 })
+    .toArray();
+  res.send(receptionists);
+});
+
+//assign receptionist role by email
+app.patch("/receptionists/assign", async (req, res) => {
+  const cleanEmail = String(req.body?.email || "").trim().toLowerCase();
+  if (!cleanEmail) {
+    return res.status(400).send({ message: "Email address is required." });
+  }
+
+  const user = await usersCollection.findOne({ email: cleanEmail });
+  if (!user) {
+    return res
+      .status(404)
+      .send({ message: "No registered user found with this email." });
+  }
+
+  if (user.role === "doctor") {
+    return res
+      .status(400)
+      .send({ message: "Cannot change a doctor account to receptionist." });
+  }
+
+  await usersCollection.updateOne(
+    { _id: user._id },
+    { $set: { role: "receptionist" } },
+  );
+
+  res.send({
+    _id: user._id,
+    name: user.name,
+    email: user.email,
+    image: user.image,
+    role: "receptionist",
+  });
+});
+
+//remove receptionist role (revert to patient)
+app.patch("/receptionists/:id/remove", async (req, res) => {
+  const { id } = req.params;
+  if (!ObjectId.isValid(id)) {
+    return res.status(400).send({ message: "Invalid user ID." });
+  }
+
+  const result = await usersCollection.updateOne(
+    { _id: new ObjectId(id) },
+    { $set: { role: "patient" } },
+  );
+
+  if (result.matchedCount === 0) {
+    return res.status(404).send({ message: "Receptionist not found." });
+  }
+
+  res.send(result);
 });
 
 app.listen(PORT, "0.0.0.0", () => {
