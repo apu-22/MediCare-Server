@@ -41,6 +41,12 @@ const db = clientDB.db("medicare");
 const doctorChamber = db.collection("doctorChamber");
 const appointmentsCollection = db.collection("appointments");
 const prescriptionsCollection = db.collection("prescriptions");
+const deskPatientsCollection = db.collection("desk-patients");
+
+// Ensure unique phone number for patient profiles
+deskPatientsCollection
+  .createIndex({ phone: 1 }, { unique: true })
+  .catch((err) => console.error("Patient index skipped:", err.message));
 // Prevent duplicate bookings at database level for same date & time
 appointmentsCollection
   .createIndex({ date: 1, time: 1 }, { unique: true })
@@ -186,6 +192,54 @@ app.post("/prescriptions", async (req, res) => {
     res.status(201).send(result);
   } catch {
     res.status(500).send({ message: "Failed to save prescription." });
+  }
+});
+
+//search patient profile by phone number
+app.get("/desk-patients/search", async (req, res) => {
+  const phone = String(req.query.phone || "").trim();
+  if (!phone) {
+    return res.send(null);
+  }
+
+  const patient = await deskPatientsCollection.findOne({ phone });
+  res.send(patient || null);
+});
+
+//create shadow / walk-in patient profile
+app.post("/desk-patients", async (req, res) => {
+  const { name, phone, age, gender } = req.body;
+  const cleanPhone = String(phone || "").trim();
+  const cleanName = String(name || "").trim();
+
+  if (!cleanName || !cleanPhone) {
+    return res
+      .status(400)
+      .send({ message: "Patient name and phone number are required." });
+  }
+
+  try {
+    const existing = await deskPatientsCollection.findOne({ phone: cleanPhone });
+    if (existing) {
+      return res.status(200).send(existing);
+    }
+
+    const patientCode = `MC-${Math.floor(10000 + Math.random() * 90000)}`;
+    const newPatient = {
+      name: cleanName,
+      phone: cleanPhone,
+      age: age ? Number(age) : null,
+      gender: gender || null,
+      patientCode,
+      authUserId: null,
+      accountStatus: "unclaimed",
+      createdAt: new Date(),
+    };
+
+    const result = await deskPatientsCollection.insertOne(newPatient);
+    res.status(201).send({ _id: result.insertedId, ...newPatient });
+  } catch {
+    res.status(500).send({ message: "Failed to create patient profile." });
   }
 });
 
