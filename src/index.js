@@ -350,6 +350,121 @@ app.put("/patient-profile", async (req, res) => {
   res.send(saved);
 });
 
+//update an existing prescription
+app.patch("/prescriptions/:id", async (req, res) => {
+  const { id } = req.params;
+  if (!ObjectId.isValid(id)) {
+    return res.status(400).send({ message: "Invalid prescription ID." });
+  }
+
+  const {
+    chiefComplaint,
+    diagnosis,
+    medicines,
+    labTests,
+    advice,
+    followUpDate,
+  } = req.body;
+
+  const updates = {
+    chiefComplaint: chiefComplaint ?? "",
+    diagnosis: diagnosis ?? "",
+    medicines: Array.isArray(medicines) ? medicines : [],
+    labTests: Array.isArray(labTests) ? labTests : [],
+    advice: advice ?? "",
+    followUpDate: followUpDate ?? "",
+    updatedAt: new Date(),
+  };
+
+  const result = await prescriptionsCollection.updateOne(
+    { _id: new ObjectId(id) },
+    { $set: updates },
+  );
+
+  if (result.matchedCount === 0) {
+    return res.status(404).send({ message: "Prescription not found." });
+  }
+
+  const updated = await prescriptionsCollection.findOne({
+    _id: new ObjectId(id),
+  });
+  res.send(updated);
+});
+
+//get aggregated patient directory with appointment & prescription history
+app.get("/doctor/patients", async (req, res) => {
+  try {
+    const [appointments, prescriptions, onlineProfiles, deskPatients] =
+      await Promise.all([
+        appointmentsCollection.find().sort({ createdAt: -1 }).toArray(),
+        prescriptionsCollection.find().sort({ createdAt: -1 }).toArray(),
+        patientProfilesCollection.find().toArray(),
+        deskPatientsCollection.find().toArray(),
+      ]);
+
+    const onlineByUserId = new Map(
+      onlineProfiles.map((p) => [p.userId, p]),
+    );
+    const deskById = new Map(deskPatients.map((p) => [String(p._id), p]));
+    const deskByPhone = new Map(deskPatients.map((p) => [p.phone, p]));
+
+    const rxByApptId = new Map();
+    for (const rx of prescriptions) {
+      if (rx.appointmentId) rxByApptId.set(rx.appointmentId, rx);
+    }
+
+    const patientMap = new Map();
+
+    for (const appt of appointments) {
+      const key =
+        appt.patientId ||
+        appt.patientProfileId ||
+        appt.patientPhone ||
+        `name:${appt.patientName}`;
+
+      if (!patientMap.has(key)) {
+        const onlineProfile = appt.patientId
+          ? onlineByUserId.get(appt.patientId)
+          : null;
+        const deskProfile =
+          (appt.patientProfileId && deskById.get(appt.patientProfileId)) ||
+          (appt.patientPhone && deskByPhone.get(appt.patientPhone)) ||
+          null;
+
+        patientMap.set(key, {
+          key,
+          name: onlineProfile?.name || deskProfile?.name || appt.patientName,
+          phone:
+            onlineProfile?.phone ||
+            deskProfile?.phone ||
+            appt.patientPhone ||
+            "",
+          age: onlineProfile?.age || (deskProfile?.age ? String(deskProfile.age) : ""),
+          gender: onlineProfile?.gender || deskProfile?.gender || "",
+          bloodGroup: onlineProfile?.bloodGroup || "",
+          allergies: onlineProfile?.allergies || "",
+          patientCode: deskProfile?.patientCode || "",
+          type: appt.patientId ? "Online" : "Walk-in",
+          appointments: [],
+          prescriptions: [],
+        });
+      }
+
+      const entry = patientMap.get(key);
+      entry.appointments.push(appt);
+
+      const rx = rxByApptId.get(String(appt._id));
+      if (rx) {
+        entry.prescriptions.push(rx);
+      }
+    }
+
+    res.send(Array.from(patientMap.values()));
+  } catch {
+    res.status(500).send({ message: "Failed to load patients." });
+  }
+});
+
 app.listen(PORT, "0.0.0.0", () => {
   console.log(`Server is running on port ${PORT}`);
 });
