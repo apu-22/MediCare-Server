@@ -116,8 +116,27 @@ app.post("/appointment", async (req, res) => {
         .send({ message: "This time slot is already booked." });
     }
 
+    let resolvedVisitType =
+      appointment.visitType === "follow-up" ? "follow-up" : "new";
+
+    if (
+      appointment.patientId &&
+      appointment.source !== "walk_in" &&
+      appointment.source !== "phone_call"
+    ) {
+      const priorVisit = await appointmentsCollection.findOne({
+        patientId: appointment.patientId,
+        status: { $ne: "cancelled" },
+      });
+      resolvedVisitType = priorVisit ? "follow-up" : "new";
+    }
+
+    const consultationFee = resolvedVisitType === "follow-up" ? 300 : 500;
+
     const newAppointment = {
       ...appointment,
+      visitType: resolvedVisitType,
+      consultationFee,
       status: appointment.status || "confirmed",
       createdAt: new Date(),
     };
