@@ -1,9 +1,10 @@
-//initialize express project
+﻿//initialize express project
 import crypto from "crypto";
 import cors from "cors";
 import dotenv from "dotenv";
 import express from "express";
 import { pool } from "./db/db.js";
+import { requireRole, verifyAuth } from "./middleware/auth.js";
 
 dotenv.config();
 
@@ -69,7 +70,7 @@ app.get("/doctor", async (req, res) => {
 });
 
 // Update doctor chamber profile, closed days, or slots
-app.patch("/doctor/:id", async (req, res) => {
+app.patch("/doctor/:id", verifyAuth, requireRole("doctor"), async (req, res) => {
   try {
     const { id } = req.params;
     const updatedDoctor = req.body;
@@ -133,7 +134,7 @@ app.patch("/doctor/:id", async (req, res) => {
 });
 
 // Get appointments (optionally filtered by date or patientId)
-app.get("/appointments", async (req, res) => {
+app.get("/appointments", verifyAuth, async (req, res) => {
   try {
     const { date, patientId } = req.query;
 
@@ -165,7 +166,7 @@ app.get("/appointments", async (req, res) => {
 });
 
 // Book a new appointment (prevent duplicate date & time, resolve visitType)
-app.post("/appointment", async (req, res) => {
+app.post("/appointment", verifyAuth, async (req, res) => {
   const appointment = req.body;
 
   if (!appointment?.date || !appointment?.time) {
@@ -246,7 +247,7 @@ app.post("/appointment", async (req, res) => {
 });
 
 // Update appointment fields (e.g. status, paymentStatus, date, time)
-app.patch("/appointment/:id", async (req, res) => {
+app.patch("/appointment/:id", verifyAuth, async (req, res) => {
   try {
     const { id } = req.params;
     const updates = req.body;
@@ -304,7 +305,7 @@ app.patch("/appointment/:id", async (req, res) => {
 });
 
 // Get prescriptions (optionally filtered by patientId or appointmentId)
-app.get("/prescriptions", async (req, res) => {
+app.get("/prescriptions", verifyAuth, async (req, res) => {
   try {
     const { patientId, appointmentId } = req.query;
 
@@ -336,7 +337,7 @@ app.get("/prescriptions", async (req, res) => {
 });
 
 // Create a new prescription for an appointment
-app.post("/prescriptions", async (req, res) => {
+app.post("/prescriptions", verifyAuth, requireRole("doctor"), async (req, res) => {
   const prescription = req.body;
 
   if (!prescription?.appointmentId || !prescription?.patientName) {
@@ -381,7 +382,7 @@ app.post("/prescriptions", async (req, res) => {
 });
 
 // Update an existing prescription by ID
-app.patch("/prescriptions/:id", async (req, res) => {
+app.patch("/prescriptions/:id", verifyAuth, requireRole("doctor"), async (req, res) => {
   try {
     const { id } = req.params;
     if (!id) {
@@ -434,7 +435,7 @@ app.patch("/prescriptions/:id", async (req, res) => {
 });
 
 // Search walk-in / desk patient profile by phone number
-app.get("/desk-patients/search", async (req, res) => {
+app.get("/desk-patients/search", verifyAuth, requireRole("doctor", "receptionist"), async (req, res) => {
   try {
     const phone = String(req.query.phone || "").trim();
     if (!phone) {
@@ -454,7 +455,7 @@ app.get("/desk-patients/search", async (req, res) => {
 });
 
 // Create a walk-in / desk patient profile (or return existing by phone)
-app.post("/desk-patients", async (req, res) => {
+app.post("/desk-patients", verifyAuth, requireRole("doctor", "receptionist"), async (req, res) => {
   const { name, phone, age, gender } = req.body;
   const cleanPhone = String(phone || "").trim();
   const cleanName = String(name || "").trim();
@@ -518,7 +519,7 @@ app.post("/desk-patients", async (req, res) => {
 });
 
 // Get all users with receptionist role
-app.get("/receptionists", async (req, res) => {
+app.get("/receptionists", verifyAuth, requireRole("doctor"), async (req, res) => {
   try {
     const [receptionists] = await pool.query(
       "SELECT id, id AS _id, name, email, image, role FROM `user` WHERE role = ?",
@@ -533,7 +534,7 @@ app.get("/receptionists", async (req, res) => {
 });
 
 // Assign receptionist role to a registered user by email
-app.patch("/receptionists/assign", async (req, res) => {
+app.patch("/receptionists/assign", verifyAuth, requireRole("doctor"), async (req, res) => {
   try {
     const cleanEmail = String(req.body?.email || "")
       .trim()
@@ -581,7 +582,7 @@ app.patch("/receptionists/assign", async (req, res) => {
 });
 
 // Remove receptionist role (revert user back to patient)
-app.patch("/receptionists/:id/remove", async (req, res) => {
+app.patch("/receptionists/:id/remove", verifyAuth, requireRole("doctor"), async (req, res) => {
   try {
     const { id } = req.params;
     if (!id) {
@@ -609,7 +610,7 @@ app.patch("/receptionists/:id/remove", async (req, res) => {
 });
 
 // Get patient profile by auth userId
-app.get("/patient-profile", async (req, res) => {
+app.get("/patient-profile", verifyAuth, async (req, res) => {
   try {
     const userId = String(req.query.userId || "").trim();
     if (!userId) {
@@ -629,7 +630,7 @@ app.get("/patient-profile", async (req, res) => {
 });
 
 // Create or update patient profile by auth userId (upsert)
-app.put("/patient-profile", async (req, res) => {
+app.put("/patient-profile", verifyAuth, async (req, res) => {
   try {
     const {
       userId,
@@ -697,7 +698,7 @@ app.put("/patient-profile", async (req, res) => {
 });
 
 // Get aggregated patient directory with appointment & prescription history
-app.get("/doctor/patients", async (req, res) => {
+app.get("/doctor/patients", verifyAuth, requireRole("doctor"), async (req, res) => {
   try {
     const [
       [appointments],
